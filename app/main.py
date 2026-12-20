@@ -1,3 +1,8 @@
+import grpc
+import logging
+from pika.exceptions import AMQPError
+from services.notifications.publisher import publish_appointment_created
+from services.recommendations.client import recommend_therapists
 from collections.abc import Generator
 from datetime import datetime
 from typing import Annotated
@@ -11,6 +16,7 @@ from app.models import User, Patient, SpeechTherapist, Specialization, Appointme
 from app.schemas.dto import Register, Login, Token, UserOut, UserUpdate, PatientOut, PatientUpdate, TherapistCreate, TherapistOut, TherapistUpdate, SpecCreate, SpecUpdate, SpecOut, AppointmentCreate, AppointmentUpdate, AppointmentOut, RecordCreate, RecordUpdate, RecordOut
 from app.security import hash_password, verify_password, create_token, decode_token
 # Создаём HTTP-приложение FastAPI.
+logger = logging.getLogger(__name__)
 app = FastAPI(title='Центр: REST API', version='2.0')
 
 router = APIRouter(prefix='/api')
@@ -83,6 +89,27 @@ def can_see_appointment(db, user, a):
     if user.role == 'speech_therapist':
         return a.speech_therapist_id == own_therapist(db, user).id
     return False
+
+
+#лаба 3
+
+@router.get('/therapists/recommendations', response_model=list[TherapistOut])
+def therapists_recommendations(specialization_id: int, db: DatabaseSession):
+    therapists = db.query(SpeechTherapist).all()
+    print(f"[FastAPI] Подбор: специализация={specialization_id}, кандидатов={len(therapists)}")
+    try:
+        recommended_ids = recommend_therapists(specialization_id, therapists)
+    except grpc.RpcError as exc:
+        print(f"[FastAPI] Ошибка gRPC: {exc.code()}")
+        raise HTTPException(status_code=503, detail="Recommendation service unavailable") from exc
+    print(f"[FastAPI] Получены рекомендованные ID: {recommended_ids}")
+    result = []
+    for id in recommended_ids:
+        for t in therapists:
+            if t.id == id:
+                result.append(t)
+    return result
+
 
 @router.get('/health')
 def health():
@@ -269,6 +296,18 @@ def create_appointment(data: AppointmentCreate, db: DatabaseSession, user: Curre
     db.add(obj)
     save(db)
     db.refresh(obj)
+
+    # ЛР4: после сохранения записи публикуем событие в RabbitMQ.
+    try:
+        publish_appointment_created(
+            appointment_id=obj.id,
+            patient_id=obj.patient_id,
+            speech_therapist_id=obj.speech_therapist_id,
+        )
+    except (AMQPError, OSError):
+        # Запись уже сохранена: сбой уведомления не отменяет её создание.
+        logger.exception('Не удалось отправить уведомление в RabbitMQ для записи %s', obj.id)
+
     return obj
 
 @router.get('/appointments', response_model=list[AppointmentOut])
