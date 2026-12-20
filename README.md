@@ -18,6 +18,10 @@
 | Postman | Проверка HTTP-запросов |
 | gRPC | Взаимодействие между FastAPI и сервисом подбора |
 | Protocol Buffers | Описание структуры сообщений и сериализация данных |
+| RabbitMQ | Брокер сообщений |
+| WebSocket | Передача уведомлений в реальном времени |
+| Docker | Контейнеризация приложения |
+| Docker Compose | Совместный запуск и управление контейнерами |
 
 ---
 
@@ -67,3 +71,27 @@
 - `services/recommendations/client.py` — вызов сервиса из FastAPI с тайм-аутом 5 секунд.
 
 FastAPI и gRPC-сервис запускаются в отдельных процессах. Для демонстрации выполняется HTTP-запрос через Swagger UI или Postman; участие gRPC-сервиса видно в его консоли.
+
+## Лабораторная работа №4 — RabbitMQ и WebSocket
+
+Реализована система уведомлений о новых записях на приём. После сохранения записи в PostgreSQL приложение FastAPI публикует событие `appointment_created` в очередь RabbitMQ. Сервис уведомлений получает сообщение из очереди и отправляет его подключённым клиентам через WebSocket.
+
+- `services/notifications/publisher.py` — публикация событий в RabbitMQ.
+- `services/notifications/server.py` — получение сообщений из очереди и рассылка уведомлений.
+- `services/notifications/client.py` — WebSocket-клиент для получения уведомлений.
+
+Для передачи сообщений используется очередь `appointment_notifications`. Данные передаются в формате JSON. WebSocket-сервер доступен по адресу `ws://127.0.0.1:8001/ws`.
+
+## Лабораторная работа №5 — Docker и Docker Compose
+
+Выполнена контейнеризация приложения и его сервисов. Настроен совместный запуск PostgreSQL, RabbitMQ, FastAPI, gRPC-сервиса, сервиса уведомлений и Nginx с помощью Docker Compose.
+
+- `docker-compose.yml` — конфигурация контейнеров, сетевых портов и зависимостей.
+- `Dockerfile.api` — сборка образа REST API.
+- `Dockerfile.grpc` — сборка образа сервиса подбора логопедов.
+- `Dockerfile.notifications` — сборка образа сервиса уведомлений.
+- `nginx/nginx.docker.conf` — конфигурация обратного прокси-сервера.
+
+Параметры подключения задаются в файле `.env`. Для сохранения данных PostgreSQL используется именованный том `postgres_data`.
+
+Запуск приложения выполняется командой `docker compose up --build`. Swagger UI доступен по адресу `http://localhost:8080/docs`.
